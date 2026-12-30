@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -8,11 +8,15 @@ const npm = process.env.npm_execpath;
 if (!npm) throw new Error('Run through npm run check:package.');
 const temporary = mkdtempSync(join(tmpdir(), 'agentstoz-package-check-'));
 try {
-  const manifest = JSON.parse(execFileSync(process.execPath, [npm, 'pack', '--ignore-scripts', '--json', '--pack-destination', temporary], { encoding: 'utf8' }))[0];
+  const manifest = JSON.parse(execFileSync(process.execPath, [npm, 'pack', '--json', '--pack-destination', temporary], { encoding: 'utf8' }))[0];
   assert.equal(manifest.name, '@agentstoz/memory');
   assert.ok(manifest.files.length > 10);
   for (const file of manifest.files) {
     assert.match(file.path, /^(?:dist\/[a-zA-Z0-9/.-]+\.(?:js|d\.ts)|docs\/[a-zA-Z0-9/.-]+\.md|examples\/[a-zA-Z0-9/.-]+\.mjs|package\.json|README\.md|LICENSE|NOTICE\.md|PROVENANCE\.json)$/);
+    if (file.path.startsWith('dist/')) {
+      const source = file.path.replace(/^dist\//, 'src/').replace(/\.(?:d\.ts|js)$/, '.ts');
+      assert.ok(existsSync(source), `Packaged build file has no source: ${file.path}`);
+    }
     const contents = readFileSync(file.path, 'utf8');
     assert.doesNotMatch(contents, /(?:\/Users\/|\/home\/)[a-z][\w.-]*\/|supabase-service\.json|codex-remote-attachments/i);
     assert.doesNotMatch(contents, /(?:ghp_|github_pat_|sk-proj-)[A-Za-z0-9_]{24,}/);
