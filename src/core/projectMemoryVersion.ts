@@ -6,6 +6,8 @@
 // 표면마다 번호를 따로 두면 한쪽만 개선하고 다른 쪽 번호를 안 올리는 상태가 생기고,
 // 그러면 받는 쪽이 "이미 최신"으로 판단해 개선분이 영영 도달하지 않는다.
 // 어느 쪽 문구를 고치든 이 값을 올린다.
+// templates/hermes-plugin/agentstoz-memory-menu/__init__.py의 배포 마커도 같은 번호로 갱신한다.
+// 새 번호로 설치되는 Hermes 파일의 해시는 src/hermesPublishedFiles.ts에 더한다(빠지면 tests/hermes-published-files.test.ts가 실패한다).
 // v11: 제목/섹션과 분리된 entry ID + 본문 버전 해시를 도입하고, 모든 생성
 // 스킬이 기존 ID를 보존하도록 갱신한다.
 // v12: `/project_start` 추가 — 작업 루트 아래에 실제 프로젝트 폴더를 만든다.
@@ -34,7 +36,49 @@
 // 규칙을 추가한다(/api/project-tester/ensure). 앱에서 따로 설정을 누르지 않아도 자연어로 시작된다.
 // v23: 테스트 파일이 이미 있어도 세션당 한 번 공통 레이어를 조정하고, 앱 제공 공통 버전과
 // 프로젝트 Git이 소유하는 앱별 검사 레이어를 분리해 보존하도록 규칙을 명확히 한다.
-export const CURRENT_PROJECT_MEMORY_VERSION = 23;
+// v24: 프로젝트 전용 기억과 독립 메타 공통 기억의 회상·저장 범위를 구분한다.
+// v25: 기존 기억의 연결 실패는 새 기억 생성과 분리하고 OPS 프로필·사람 검토 경계를 유지한다.
+// v26: 구현 검증에서 일반·페르소나 세트를 함께 사용하고 프로젝트 역할 후보를 현재 에이전트가 남긴다.
+// v27: 본문 버전에 묶인 교정·실패를 다음 회상의 주의 근거로 읽는다. 긍정 자기평가 승격은 금지한다.
+// v28: 등록 프로젝트의 에포트 모드를 외부 앱·CLI 연동에서도 사용하고 실제 적용 확인과 추천을 구분한다.
+// v29: Auto ON 자체를 요청·작업 단계별 에포트 조정 허용으로 사용한다. 수동 선택이 영구 고정은 아니다.
+// v30: 명시적 프로젝트 범위의 사용자 지시 회상과 별도 OPS 운영 기억 회상 경로를 안내한다.
+// v31: 제공자 훅의 별도 opt-in 암호화 복구 조각과 공통 사용자/운영 회상 안내.
+// v32: Hermes의 첫 사용자 입력만으로 주기 제한을 소모하지 않고 완료·영속화된 첫 응답을 보존한다.
+// v33: 프로젝트 생성·등록·지침 갱신에 외부 CLI/앱의 공통 @ 호출과 # 기억 참고 스킬을 설치한다.
+// v34: (다른 브랜치가 사용 중 — 이 저장소의 main에는 없음, 충돌 방지로 건너뜀)
+// v35: 컴퓨터 유즈로 다른 데스크톱 앱 대화를 조작할 때 단계마다 agentstoz_use_desktop_effort boundary를 부른다(스위치 기본 켜짐). 자기 앱은 바꾸지 않는다.
+// v36: 데스크톱 앱 안의 AI도 자기 앱 bundleId로 boundary를 보낸다 — AgentsToZ가 다른 AI의 에포트 도우미 워크룸에 맡기고, 그 AI는 기다리지도 자기 앱을 조작하지도 않는다.
+// v37: personal-profile guidance and scoped, confirmed conversational review.
+// v38: 「English translation:」 줄을 미국 원어민 영어로 쓰고, 영어로 온 요청도 원어민 영어로 다듬는다.
+// v39: 데스크톱 대화의 화면 확인 결과를 모델·변경 전후 에포트와 함께 다음 단계 문맥에서 사용한다.
+// v40: 데스크톱과 워크룸의 대화별 모델·에포트 조합과 다음 턴의 런타임 증거를 구분해 보고한다.
+// v41: shared desktop effort modes, with Auto ON by default and confirmed changes reported in conversation.
+// v42: active Codex turn evidence and task-authorized model routing guidance.
+// v43: use native Hermes completed-turn evidence for opted-in local automatic memory.
+// v44: bind native Hermes context usage to the exact completed Workroom turn.
+// v45: capture the opted-in Antigravity recovery fragment after a successful idle Stop.
+// v46: bind opted-in automatic compression to the original external Hermes CLI.
+// v47: bind opted-in automatic compaction to the original Antigravity CLI.
+// v48: worktree lifecycle — count before creating (recommended 5, stop at 10), finish and merge, report open ones.
+// v49: desktop effort refusals carry personLine — relay that sentence once, verbatim, and never resend the phase.
+// v50: use hours and elapsed-time estimates when agents are asked to plan work.
+// v51: the always-read effort advice is a short policy; its control procedure moved to the project-memory skill, read
+//      on demand. Nothing was dropped (tests/model-effort-advice-policy.test.ts).
+// v52: Hermes TUI uses /remember-session with a registered project, Telegram keeps /remember_session.
+// v53: advertise Telegram wire names to messaging, not the standalone TUI's exact-key dispatcher.
+// v54: Hermes saves outside Telegram — /remember-session without an argument in omher or a local CLI resolves the
+//      conversation's own folder by exact registration, and a consented automatic turn in an unregistered folder says
+//      once that it was not saved. main carried this as its own v52 for a while (955baf240), so a project may hold a v52
+//      without the TUI spelling above: v54 replaces both.
+// v55: the person ties a Hermes conversation to a project from inside it (/memory-link in omher or a local CLI). A topic is
+//      only for messengers. /remember-session without an argument goes where the conversation is tied.
+// v56: the Hermes plugin says in the conversation itself that it is not saved, and a Hermes that runs follows the plugin
+//      file when the app replaces it. /remember-session deletes an entry only when the person asks for it (`removed`), leaves
+//      its title and words out of the journal, and passes on what the app says about entries (`personLine`), for every agent.
+//      CLAUDE.md and AGENTS.md do not ask to merge or compress older entries any more: none is merged, shortened or deleted.
+// v57: a verified omher Telegram topic starts in its project when its terminal has no saved working directory.
+export const CURRENT_PROJECT_MEMORY_VERSION = 57;
 
 // 앱이 설치한 파일에 박히는 마커. 앱을 아는 프로젝트에서만 쓴다.
 export const memoryAgentVersionMarker = (version = CURRENT_PROJECT_MEMORY_VERSION) =>

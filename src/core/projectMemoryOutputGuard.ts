@@ -64,6 +64,17 @@ function withoutDefaultIgnorables(value: string): string {
  * and number. This catches a pasted paragraph even when Markdown, casing, or
  * whitespace was changed around it.
  */
+/** The general output guard permits short overlap. A journal must not just repeat a message. */
+export function copiesSessionWords(narrative: string, sessions: string): boolean {
+  const summary = canonicalNormalized(narrative);
+  if (!summary) return !!narrative.trim() && sessions.includes(narrative.trim());
+  return sessions.split('\n').some(line => {
+    if (/^\[(사용자|에이전트)(?: \d{4}-\d{2}-\d{2} \d{2}:\d{2})?\]$/.test(line)) return false;
+    const words = canonicalNormalized(line);
+    return words.length > 0 && (words.includes(summary) || summary.includes(words));
+  });
+}
+
 function canonicalNormalized(value: string): string {
   return withoutDefaultIgnorables(value)
     .normalize('NFKC')
@@ -110,6 +121,22 @@ function isReservedDocumentationDomain(domain: string): boolean {
     || normalized.endsWith('.test');
 }
 
+/** Dates are cut out first, so "(2026-12-25 decided)" is no number and "2026-12-25 010-1234-5678" is one. Every part that is
+ * left is judged as it stands, with its parentheses, except one that only closes or opens the remark around a date. */
+function numbersBesideDates(candidate: string): string[] {
+  return candidate.split(/(?<=^|[ ()])(?:19|20)\p{Nd}{2}(?:-\p{Nd}{1,2}-|\.\p{Nd}{1,2}\.|\/\p{Nd}{1,2}\/)\p{Nd}{1,2}(?=$|[ ()])/u)
+    .map((part, at, all) => (at > 0 ? part.replace(/^[ )]+/u, '') : part).replace(at < all.length - 1 ? /[ (]+$/u : /$^/u, ''))
+    .filter(Boolean);
+}
+
+/** Digits with a parenthesis are taken for a phone number, because people write those in too many ways to list: "02)1234-5678",
+ * "(+82)1012345678". Only these shapes are known to be something else. A new one belongs here, never a looser rule for the rest. */
+const PARENTHESIS_WITHOUT_PHONE = [
+  /^\((?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:-[0-2]\d[0-5]\d(?:[0-5]\d)?)?$/u, // (20261225, (20261225-133459: a date or a time in a file name
+  /^\((?!\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[3478])1[5-9]\d{11}$/u, // (1773136552857: a time in milliseconds, as IDs use it
+  /^\((?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){2,3}$/u, // (192.168.0.12: an address or a version
+];
+
 function containsDirectIdentifier(value: string): boolean {
   for (const match of value.matchAll(INTERNATIONAL_EMAIL)) {
     const domain = match[1] ?? '';
@@ -119,8 +146,7 @@ function containsDirectIdentifier(value: string): boolean {
     if (!/\p{L}/u.test(topLevelLabel)) continue;
     if (!isReservedDocumentationDomain(domain)) return true;
   }
-  for (const match of value.matchAll(DIRECT_PHONE_CANDIDATE)) {
-    const candidate = match[0].trim();
+  for (const candidate of [...value.matchAll(DIRECT_PHONE_CANDIDATE)].flatMap(match => numbersBesideDates(match[0]))) {
     if (DIRECT_IDENTIFIER_DATE.test(candidate)) continue;
     const groups = candidate.match(/\p{Nd}+/gu)?.map(group => [...group].length) ?? [];
     // Bare digit runs are commonly build IDs and counters. The locally common
@@ -131,6 +157,7 @@ function containsDirectIdentifier(value: string): boolean {
     }
     const digits = candidate.match(/\p{Nd}/gu)?.length ?? 0;
     if (digits < 7 || digits > 15) continue;
+    if (PARENTHESIS_WITHOUT_PHONE.some(shape => shape.test(candidate))) continue;
     if (candidate.startsWith('+') || candidate.includes('(') || candidate.includes(')')) return true;
     const groupedLocalPhone = groups.length === 3
       && groups[0]! >= 2 && groups[0]! <= 3

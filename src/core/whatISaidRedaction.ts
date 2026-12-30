@@ -6,6 +6,8 @@
  * item, while common direct identifiers and local paths are replaced.
  */
 
+import { containsWhatISaidCapability, withoutWhatISaidGuidance } from './whatISaidPrompt.js';
+
 export type WhatISaidRedactionReason =
   | "high-confidence-secret"
   | "email"
@@ -23,6 +25,8 @@ const HIGH_CONFIDENCE_SECRET_PATTERNS: readonly RegExp[] = [
   /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/i,
   /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/,
   /\b(?:npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,})\b/,
+  // Tavily API keys (external AI services, 2026-12-08).
+  /\btvly-[A-Za-z0-9_-]{16,}\b/,
   /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b/,
   /\bGOCSPX-[A-Za-z0-9_-]{20,}\b/,
   /\bpypi-[A-Za-z0-9_-]{20,}\b/,
@@ -51,7 +55,7 @@ function unique<T>(values: readonly T[]): T[] {
   return [...new Set(values)];
 }
 
-function redactPhones(text: string): { text: string; changed: boolean } {
+export function redactPhones(text: string): { text: string; changed: boolean } {
   let changed = false;
   const redacted = text.replace(PHONE_CANDIDATE, candidate => {
     // A calendar date has enough digits and separators to resemble a phone but
@@ -70,6 +74,8 @@ export function containsHighConfidenceWhatISaidSecret(
   text: string,
   options: { allowHeaderNameAssignments?: boolean } = {},
 ): boolean {
+  // Generated OPS briefs and Workroom browser handoffs carry non-transferable permissions.
+  if (containsWhatISaidCapability(text)) return true;
   if (HIGH_CONFIDENCE_SECRET_PATTERNS.some(pattern => pattern.test(text))) return true;
   NAMED_SECRET_ASSIGNMENT.lastIndex = 0;
   for (const match of text.matchAll(NAMED_SECRET_ASSIGNMENT)) {
@@ -96,6 +102,15 @@ export function redactWhatISaidForFeed(
   text: string,
   maxBytes = 16_384,
 ): WhatISaidRedactionResult {
+  return redactProjection(text, maxBytes, false);
+}
+
+// Only prompt rows get the author-only view. The memory builders also call the generic redactor.
+export function redactWhatISaidPromptForFeed(text: string): WhatISaidRedactionResult {
+  return redactProjection(text, 16_384, true);
+}
+
+function redactProjection(text: string, maxBytes: number, prompt: boolean): WhatISaidRedactionResult {
   if (containsHighConfidenceWhatISaidSecret(text)) {
     return {
       withheld: true,
@@ -106,7 +121,9 @@ export function redactWhatISaidForFeed(
   }
 
   const reasons: WhatISaidRedactionReason[] = [];
-  let projected = text;
+  let projected = prompt ? withoutWhatISaidGuidance(text) : text;
+  let truncated = projected !== text;
+  if (truncated && !projected.trim()) return { withheld: true, text: null, reasons: [], truncated };
   const replace = (pattern: RegExp, replacement: string, reason: WhatISaidRedactionReason) => {
     pattern.lastIndex = 0;
     if (!pattern.test(projected)) return;
@@ -124,7 +141,6 @@ export function redactWhatISaidForFeed(
   projected = phone.text;
   if (phone.changed) reasons.push("phone");
 
-  let truncated = false;
   if (Buffer.byteLength(projected, "utf8") > maxBytes) {
     // Slice by code point and re-check bytes so a UTF-8 sequence is never split.
     const points = [...projected];

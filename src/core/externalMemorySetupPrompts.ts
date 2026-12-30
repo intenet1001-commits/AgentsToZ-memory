@@ -7,7 +7,8 @@
  * 뜨는 바람에 무엇이 프로젝트 단위이고 무엇이 환경 단위인지 구분되지 않았다).
  */
 import { CURRENT_PROJECT_MEMORY_VERSION, standaloneMemoryVersionMarker } from './projectMemoryVersion.js';
-import { SHARED_OUTPUT_STYLE_PROMPT } from './agentOutputStyle.js';
+import { AGENTSTOZ_OUTPUT_STYLE_END, AGENTSTOZ_OUTPUT_STYLE_START, SHARED_OUTPUT_STYLE_PROMPT } from './agentOutputStyle.js';
+import { AGENT_PLANNING_POLICY } from './agentPlanningPolicy.js';
 import { MODEL_EFFORT_ADVICE_POLICY } from './modelEffortAdvicePolicy.js';
 
 // 버전은 '프로젝트 장기기억' 기능 전체가 하나로 쓴다 (src/projectMemoryVersion.ts).
@@ -16,46 +17,37 @@ import { MODEL_EFFORT_ADVICE_POLICY } from './modelEffortAdvicePolicy.js';
 export const STANDALONE_MEMORY_PROMPT_VERSION = CURRENT_PROJECT_MEMORY_VERSION;
 export const STANDALONE_MEMORY_PROMPT_MARKER = standaloneMemoryVersionMarker();
 
-const manualInitPrompt = [
-  'AgentsToZ_byCS 프로젝트 장기기억을 이 폴더에 새로 설정해줘.',
-  '1. 프로젝트 루트를 구해: PROJECT_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)" (Windows PowerShell은 $PROJECT_ROOT = (git rev-parse --show-toplevel 2>$null); if (-not $PROJECT_ROOT) { $PROJECT_ROOT = (Get-Location).Path }).',
-  '2. 아래 API를 호출해 초기화해 (macOS/Linux/Git Bash는 curl, Windows PowerShell은 curl.exe 사용):',
-  '   curl -fsS -X POST http://127.0.0.1:3001/api/project-memory/init -H "Content-Type: application/json" -d "{\\"folderPath\\":\\"$PROJECT_ROOT\\",\\"projectName\\":\\"$(basename \\"$PROJECT_ROOT\\")\\",\\"agent\\":\\"claude\\",\\"autoBackup\\":true}"',
-  '3. 응답에서 .agent-memory/CORE.md가 생성됐는지 확인하고 결과를 요약해줘.',
-  '(AgentsToZ_byCS 앱의 로컬 API 서버가 http://127.0.0.1:3001 에서 실행 중이어야 합니다. 실행 중이 아니면 앱을 먼저 열어달라고 알려줘.)',
-].join('\n');
-
 // 이 앱을 모르는 PC용. 외부 앱/서버 참조 없이, 파일만으로 같은 구조 + /remember-session 실행 경로를 만든다.
 const standaloneInitPrompt = [
   '이 폴더에 프로젝트 장기기억(long-term memory)을 만들어줘. 외부 앱이나 서버, 네트워크는 쓰지 않고 이 저장소 안의 파일만으로 동작해야 한다.',
   '저장 실행은 앞으로 `/remember-session` 하나로 처리되게 만든다.',
+  '사용자 교정·실패는 해당 항목의 이전 본문과 구분해 원인·다음 처리·검증 근거를 보존한다. 미검증 대안을 확정 지식으로 승격하지 말고 다음 작업 전에 해당 주의를 읽고 현재 근거로 확인한다.',
   `이 설정 절차의 버전은 ${STANDALONE_MEMORY_PROMPT_VERSION} 이다. 마커 문자열: ${STANDALONE_MEMORY_PROMPT_MARKER}`,
   '',
-  '0. 프로젝트 루트: PROJECT_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"',
-  '   (Windows PowerShell: $PROJECT_ROOT = (git rev-parse --show-toplevel 2>$null); if (-not $PROJECT_ROOT) { $PROJECT_ROOT = (Get-Location).Path })',
-  '   먼저 설치 버전을 확인한다: .agent-memory/config.json 의 memoryVersion 과',
-  '   .claude/skills/remember-session/SKILL.md 안의 project-memory 마커를 읽는다.',
+  '0. 프로젝트 루트: Git 저장소에서는 git worktree list --porcelain 출력의 첫 worktree 경로를 PROJECT_ROOT로 사용한다. 경로에 공백이 포함될 수 있다.',
+  '   Git 저장소 밖에서는 사용자가 선택한 폴더를 쓴다. 정본 Git 워크트리를 확인할 수 없으면 중단하고 연결 워크트리에 기억을 만들지 않는다.',
+  '   .agent-memory/config.json의 memoryVersion·promptVersion과 해당 프로젝트 remember-session 스킬의 project-memory 마커에서 설치 버전을 읽는다.',
+  `   확인한 버전 중 하나라도 ${STANDALONE_MEMORY_PROMPT_VERSION} 보다 높으면 먼저 중단한다. 앱 관리 설정이나 모르는 형식은 변경하지 않는다.`,
   '   버전이 같아도 ID 완전성 검증을 한다: fenced code 밖의 모든 실제 ### 항목 바로 뒤에',
   '   유효한 24자리 소문자 16진수 memory-entry-id가 하나씩 있고 전체에서 고유한지 센다.',
   '     - 아무것도 없으면: 신규 설치. 아래를 전부 만든다.',
-  `     - 설치 버전이 ${STANDALONE_MEMORY_PROMPT_VERSION} 보다 낮거나 ID 검증이 불완전하면: 아래 순서로 1회 업그레이드한다.`,
+  `     - 지침·마커가 없거나 ${STANDALONE_MEMORY_PROMPT_VERSION} 과 일치하지 않거나 ID 검증이 불완전하면: 아래 순서로 1회 업그레이드한다.`,
   '       (a) 수정 전에 .agent-memory/backups/standalone-v<이전버전>-<UTC시각>/ 디렉터리를 만들고',
-  '           config.json, CORE.md, notes/ 전체, manifest.json, 기존 remember-session 스킬을 바이트 그대로 백업한다.',
+  '           config.json, CORE.md, notes/ 전체 및 교체할 프로젝트 지침·스킬을 바이트 그대로 백업한다.',
   '           journal/ 은 append-only 원본이므로 수정하거나 백업본으로 덮어쓰지 않는다.',
   '       (b) 기존의 유효하고 고유한 ID는 보존한다. 누락된 항목에만 새 ID를 넣고, 복사된 중복 ID는 첫 항목만 보존해 나머지만 새 ID로 교체한다.',
   '           제목·섹션·본문의 사용자 내용은 바꾸지 않는다.',
   '       (c) manifest.json 의 entries·bytes와 CORE.md 색인을 노트에서 다시 생성하되, 변경할 각 파일은 원본을 건드리지 않고 같은 디렉터리의 임시 파일에 먼저 쓴다.',
   '       (d) 임시 파일들로 구성한 staged 문서에서 모든 실제 ### 항목 수와 유효하고 고유한 memory-entry-id 수가 같은지 검증하고, manifest 순서로 재구성한 문서가 모든 기존 본문을 포함하는지 확인한다.',
-  '       (e) 검증 성공 후 본문·색인·manifest 임시 파일을 원자적 rename으로 교체하고, config.json과 스킬 버전 마커 파일은 마지막에 교체한다.',
+  '       (e) 아래 3·4단계로 프로젝트 스킬과 지침의 관리 블록도 갱신한다. 검증 후 본문·색인·manifest 임시 파일을 원자적 rename으로 교체하고, config.json과 마커가 들어 있는 지침·스킬은 마지막에 교체한다.',
   `           검증이 모두 성공한 마지막 단계에서만 memoryVersion·promptVersion과 스킬 마커를 ${STANDALONE_MEMORY_PROMPT_VERSION} 으로 올린다.`,
   '           어느 rename이나 검증이 실패하면 백업에서 원상 복구하고 버전 마커를 올리지 않는다. 남은 임시 파일을 지우고 무엇을 복구했는지 보고한다.',
   '       (버전이 건너뛰어 올라갔을 수 있다. 중간 단계를 찾지 말고 위 절차로 현재 버전에 맞춘다.)',
-  `     - 설치 버전이 ${STANDALONE_MEMORY_PROMPT_VERSION} 이고 ID 검증도 완전하면: 이미 최신이다. 파일을 고치지 말고 그 사실만 보고한다.`,
-  `     - 설치 버전이 ${STANDALONE_MEMORY_PROMPT_VERSION} 보다 높으면: 다운그레이드하지 말고 그대로 두고 알린다.`,
+  `     - 설치 버전과 관리 지침이 ${STANDALONE_MEMORY_PROMPT_VERSION} 이고 ID 검증도 완전하면: 이미 최신이다. 파일을 고치지 말고 그 사실만 보고한다.`,
   '',
   '1. 저장소 구조 (모두 PROJECT_ROOT 기준)',
   '   .agent-memory/config.json',
-  `     {"schemaVersion":1,"memoryVersion":${STANDALONE_MEMORY_PROMPT_VERSION},"sourcePath":".agent-memory/CORE.md","lastRememberedAt":null,"lastRememberedHead":null}`,
+  `     {"schemaVersion":1,"memoryVersion":${STANDALONE_MEMORY_PROMPT_VERSION},"promptVersion":${STANDALONE_MEMORY_PROMPT_VERSION},"sourcePath":".agent-memory/CORE.md","lastRememberedAt":null,"lastRememberedHead":null}`,
   '   .agent-memory/notes/00-header.md — 프로젝트명·생성일 + "지속되는 결정만 담는다"는 머리말',
   '   .agent-memory/notes/01-project-identity.md, 02-key-decisions.md, 03-strategic-patterns.md,',
   '   04-recurring-issues.md, 05-active-constraints.md, 06-contested-entries.md',
@@ -72,8 +64,9 @@ const standaloneInitPrompt = [
   '   - CORE.md 는 노트에서 다시 생성되는 색인이다. 손으로 고치지 말고 노트를 고친 뒤 색인을 재생성한다.',
   '   - manifest.json 의 parts 를 순서대로 이어 붙이면 전체 문서가 된다. 노트 파일을 지우거나 순서를 바꾸면 manifest 도 같이 고친다.',
   '   - 기존 memory-entry-id 는 제목을 바꾸거나 섹션을 옮겨도 보존한다. 관계없는 새 항목만 새 ID를 쓴다.',
-  '   - 노트 하나는 12,000바이트를 넘기지 않는다. 넘치면 그 노트 안에서 오래된 항목을 통합·압축한다.',
-  '     대체된 결정은 그것을 대체한 항목 안으로 합치되, 지속되는 결정을 통째로 지우지는 않는다.',
+  '   - 용량·중복·경과 시간을 이유로 기존 항목을 자동으로 합치거나 압축하거나 삭제하지 않는다. 기존 결정의 변경 근거는 해당 항목의 ID를 보존하여 기록한다.',
+  '   - 기존 항목 삭제는 사용자가 삭제할 항목을 명시한 경우에만 실행한다. 삭제된 제목과 문구를 세션 일지에 복사하지 않고 삭제 건수만 남긴다.',
+  '   - 교정과 실패는 관련 항목 ID와 당시 본문 버전에 연결한다. 이전 본문에 대한 교정을 바뀐 본문에 자동 승계하지 않고 미검증 대안은 경고로 유지한다.',
   '   - 비밀키·토큰·환경값·원본 대화 로그·임시 상태는 넣지 않는다. 기존 결정과 모순되는 내용은 Contested Entries 에 남긴다.',
   '',
   '3. 실행 경로: `/remember-session` 스킬을 만든다.',
@@ -83,7 +76,7 @@ const standaloneInitPrompt = [
   `   frontmatter 바로 아래 첫 줄에 버전 마커를 그대로 적는다: ${STANDALONE_MEMORY_PROMPT_MARKER}`,
   '   (이 마커가 설치 버전의 정본이다. 나중에 같은 설정 프롬프트를 다시 받았을 때 갱신이 필요한지 이 줄로 판단한다.)',
   '   본문에는 아래 절차를 적는다.',
-  '     (1) PROJECT_ROOT 를 구하고 .agent-memory/config.json 과 CORE.md 색인을 읽는다.',
+  '     (1) 0단계와 같은 PROJECT_ROOT 를 구하고 .agent-memory/config.json 과 CORE.md 색인을 읽는다.',
   '     (2) 이번 세션 대화 + `git status --short`, `git diff --stat`, `git log`(config 의 lastRememberedHead 이후)를 근거로 삼는다.',
   '     (3) 지속되는 것만 해당 노트에 반영한다: 결정과 근거 / 안정적인 제약 / 원인과 우회법이 있는 반복 이슈 / 검증된 이 프로젝트 전용 절차.',
   '         변경 파일 목록 같은 일회성 내용은 노트에 넣지 않는다.',
@@ -92,7 +85,7 @@ const standaloneInitPrompt = [
   '         첫 줄에는 이번 세션에서 배우거나 정한 것을 사용자 언어로 한두 문장 쓴다(파일 목록이 아니라).',
   '     (6) config.json 의 lastRememberedAt(현재 UTC)과 lastRememberedHead(현재 HEAD)를 갱신한다.',
   '     (7) 저장한 섹션과 각 노트 크기를 보고한다.',
-  '   Codex 등 다른 CLI 를 쓰면 같은 내용을 그 도구의 프롬프트/커맨드 위치에도 같이 둔다.',
+  '   Codex 등 다른 CLI에서는 지원되는 프로젝트 단위 스킬이나 프로젝트 지침에 같은 실행 절차를 둔다.',
   '',
   '4. 에이전트가 이 기억을 실제로 읽고 같은 응답 형식을 쓰게 만든다.',
   '   AGENTS.md와 CLAUDE.md 모두에 짧은 장기기억 절을 추가한다: 중요한 작업 전에 .agent-memory/CORE.md 색인을 읽고 관련 노트만 열 것,',
@@ -101,20 +94,15 @@ const standaloneInitPrompt = [
   MODEL_EFFORT_ADVICE_POLICY,
   '   아래 공통 응답 규칙을 AGENTS.md와 CLAUDE.md에 표시 마커와 함께 추가하고, Antigravity용',
   '   .agents/rules/agentstoz-output-style.md에도 같은 원문을 저장한다. 기존 사용자 지침은 보존하고 같은 마커 블록만 멱등 교체한다.',
-  '   Hermes가 설치된 환경이면 $HERMES_HOME/SOUL.md(기본 ~/.hermes/SOUL.md)에도 같은 마커 블록을 추가하되 기존 persona는 보존한다.',
-  '   위 모델·추론 권유 규칙도 Antigravity의 .agents/rules/agentstoz-output-style.md와 Hermes의 SOUL.md에 함께 넣는다. 언어 규칙만 복사하여 계획·단계 전환 추천이 빠지지 않게 한다.',
-  '   시작 마커: <!-- AgentsToZ shared-output-style:start -->',
+  '   Hermes에서는 해당 프로젝트에서 읽는 지침을 사용하고 전역 persona는 편집하지 않는다. 한 규칙을 중복 설치하지 않는다.',
+  `   시작 마커: ${AGENTSTOZ_OUTPUT_STYLE_START}`,
   SHARED_OUTPUT_STYLE_PROMPT,
-  '   끝 마커: <!-- AgentsToZ shared-output-style:end -->',
+  AGENT_PLANNING_POLICY,
+  `   끝 마커: ${AGENTSTOZ_OUTPUT_STYLE_END}`,
   '',
   `5. 끝나면 설치/업그레이드 여부와 설치 버전(${STANDALONE_MEMORY_PROMPT_VERSION}), 만든 파일 목록과 각 노트 크기를 표로 요약하고,`,
   '   `/remember-session` 을 어떻게 쓰는지 한 줄로 알려줘.',
 ].join('\n');
-
-/** 이 PC의 다른 폴더 — 앱의 로컬 API(3001)를 그대로 쓴다. */
-export function buildManualInitPrompt(): string {
-  return manualInitPrompt;
-}
 
 /** 앱도 로컬 API도 없는 PC — 파일만으로 같은 구조를 만든다. */
 export function buildStandaloneInitPrompt(): string {

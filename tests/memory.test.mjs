@@ -31,7 +31,7 @@ test('read does not create a store; init is idempotent and versioned', t => {
   assert.throws(() => memory.load(), hasCode('NOT_INITIALIZED'));
   assert.deepEqual(readdirSync(root), []);
   const initial = memory.initialize(document);
-  assert.equal(initial.agentVersion, 23);
+  assert.equal(initial.agentVersion, 57);
   assert.equal(initial.sdkVersion, SDK_VERSION);
   assert.equal(initial.sequence, 1);
   assert.deepEqual(memory.initialize('different text'), initial);
@@ -121,6 +121,19 @@ test('provider failures and overlapping provider writes do not overwrite', async
   assert.equal(memory.recall('Stale').length, 0);
 });
 
+test('session saves reject a dropped entry and preserve the current revision', async t => {
+  const memory = new ProjectMemory(fixture(t));
+  const before = memory.initialize(document);
+  const shorter = before.markdown.split('\n## Constraints')[0];
+  await assert.rejects(rememberSession(memory, 'Reviewed the database choice.', {
+    async consolidate() { return shorter; },
+  }), hasCode('INVALID_INPUT'));
+  assert.deepEqual(memory.load(), before);
+  const edited = memory.commit(shorter, { expectedRevision: before.revision });
+  assert.equal(parseProjectMemoryEntries(edited.markdown).length, 1);
+  assert.deepEqual(memory.readRevision(before.revision), before);
+});
+
 test('raw transcript overlap is rejected', async t => {
   const memory = new ProjectMemory(fixture(t));
   const before = memory.initialize(document);
@@ -132,7 +145,7 @@ test('raw transcript overlap is rejected', async t => {
 test('explicit upgrade preserves memory bytes, IDs and history', t => {
   const root = fixture(t), memory = new ProjectMemory(root);
   memory.initialize(document);
-  const old = rewriteVersion(root, { agentVersion: 18, sdkVersion: '0.0.1' });
+  const old = rewriteVersion(root, { agentVersion: 23, sdkVersion: '0.3.0' });
   const upgraded = memory.upgrade();
   assert.equal(upgraded.agentVersion, AGENT_VERSION);
   assert.equal(upgraded.markdown, old.markdown);
@@ -142,7 +155,7 @@ test('explicit upgrade preserves memory bytes, IDs and history', t => {
   assert.deepEqual(memory.upgrade(), upgraded);
 });
 
-for (const change of [{ schemaVersion: 2 }, { agentVersion: 24 }, { sdkVersion: '0.4.0' }]) {
+for (const change of [{ schemaVersion: 2 }, { agentVersion: 58 }, { sdkVersion: '0.5.0' }]) {
   test(`future version ${JSON.stringify(change)} blocks load, init and upgrade`, t => {
     const root = fixture(t), memory = new ProjectMemory(root);
     memory.initialize(document); rewriteVersion(root, change);
@@ -222,7 +235,7 @@ test('two independent processes cannot both commit from the same revision', asyn
 test('CLI prompt, init, recall, errors and upgrade work without the app', t => {
   const root = fixture(t), cli = new URL('../dist/cli.js', import.meta.url);
   const run = (...args) => spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: 'utf8' });
-  assert.match(run('setup-prompt').stdout, /project-memory:23/);
+  assert.match(run('setup-prompt').stdout, /project-memory:57/);
   assert.equal(run('init', root).status, 0);
   assert.equal(run('upgrade', root).status, 0);
   assert.equal(run('recall', root, 'missing').stdout.trim(), '[]');
@@ -249,16 +262,37 @@ test('IDs survive renaming and remain unique for duplicate headings', () => {
 test('recall is bounded, bilingual, and flags contested evidence', () => {
   const markdown = stabilizeProjectMemoryEntryIds(document + '\n## Contested\n### Sync proposal\nUnverified sync option.');
   assert.equal(recallProjectMemoryEntries(markdown, '충돌', { limit: 1 }).length, 1);
-  assert.equal(recallProjectMemoryEntries(markdown, 'Sync proposal')[0].caution, true);
+  const results = recallProjectMemoryEntries(markdown, 'Sync proposal', { limit: 2 });
+  assert.equal(results[0].title, 'Sync conflict');
+  assert.equal(results.find(hit => hit.title === 'Sync proposal')?.caution, true);
   assert.equal(recallProjectMemoryEntries(markdown, 'no-such-unique-needle').length, 0);
 });
 
-test('standalone setup prompt is v23 and does not call the app API', () => {
+test('standalone setup prompt carries v57 local upgrade and preservation guidance', () => {
   const prompt = buildStandaloneInitPrompt();
-  assert.match(prompt, /project-memory:23/);
+  assert.match(prompt, /project-memory:57/);
   assert.match(prompt, /memory-entry-id/);
   assert.match(prompt, /English translation:/);
-  assert.doesNotMatch(prompt, /127\.0\.0\.1:3001|\/api\/project-memory/);
+  assert.match(prompt, /git worktree list --porcelain/);
+  assert.match(prompt, /Planning in hours/);
+  assert.match(prompt, /사용자가 삭제할 항목을 명시한 경우에만/);
+  assert.match(prompt, /삭제된 제목과 문구를 세션 일지에 복사하지 않고/);
+  assert.match(prompt, /"promptVersion":57/);
+  assert.doesNotMatch(prompt, /127\.0\.0\.1:3001|\/api\/project-memory|agentstoz_use_|SOUL\.md|오래된 항목을 통합·압축한다/);
+});
+
+test('recall treats corrections as evidence for the same entry and exact body version', () => {
+  const first = stabilizeProjectMemoryEntryIds('## Decisions\n### Database\nUse DATA_DIR for SQLite.');
+  const [entry] = parseProjectMemoryEntries(first);
+  const changed = first.replace('DATA_DIR', 'data_dir');
+  const [updated] = parseProjectMemoryEntries(changed);
+  assert.equal(updated.entryId, entry.entryId);
+  assert.notEqual(updated.contentVersionHash, entry.contentVersionHash);
+  const feedback = { [`${entry.entryId}:${entry.contentVersionHash}`]: {
+    applied: 0, confirmed: 0, corrected: 1, contradicted: 0,
+  } };
+  assert.equal(recallProjectMemoryEntries(first, 'SQLite', { feedback })[0].caution, true);
+  assert.equal(recallProjectMemoryEntries(changed, 'SQLite', { feedback })[0].caution, false);
 });
 
 test('guard preserves unchanged baseline but rejects newly added recognizable secrets', () => {

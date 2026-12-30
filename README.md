@@ -2,7 +2,7 @@
 
 Local-first, project-scoped memory for agents. Use the TypeScript SDK in your own platform, or give an agent the standalone setup prompt. No AgentsToZ app, account, database server or subscription is required by this package. Model and hosting costs remain yours when you connect an external provider.
 
-**SDK v0.3.0 · extracted agent lineage v23 · MIT · Node.js 22+ · zero runtime dependencies**
+**SDK v0.4.0 · extracted agent lineage v57 · MIT · Node.js 22+ · zero runtime dependencies**
 
 이 저장소는 [AgentsToZ 앱 공개 배포 저장소](https://github.com/intenet1001-commits/AgentsToZ-public)에서 장기기억 기능을 독립적으로 활용하려는 개발자를 위한 첫 공개 SDK입니다. AgentsToZ 앱은 프로젝트·에이전트·기억을 한 화면에서 관리하는 통합 환경이고, 이 SDK는 다른 플랫폼에서 기억 기능을 직접 연결할 때 사용합니다. 앱 전체를 복제한 제품은 아닙니다.
 
@@ -17,7 +17,7 @@ Local-first, project-scoped memory for agents. Use the TypeScript SDK in your ow
 배포 채널은 **GitHub Releases의 npm 호환 tarball**입니다. npm 레지스트리에 등록됐다고 가정하여 `npm install @agentstoz/memory`를 실행하지 마세요.
 
 ```sh
-npm install --save-exact https://github.com/intenet1001-commits/AgentsToZ-memory/releases/download/v0.3.0/agentstoz-memory-0.3.0.tgz
+npm install --save-exact https://github.com/intenet1001-commits/AgentsToZ-memory/releases/download/v0.4.0/agentstoz-memory-0.4.0.tgz
 ```
 
 `package-lock.json`을 보관하세요. [릴리스](https://github.com/intenet1001-commits/AgentsToZ-memory/releases)에는 SHA-256 체크섬과 변경 내역을 함께 제공합니다. 버전을 바꾸기 전 확인할 사항은 [업그레이드 가이드](docs/upgrading.md)에 있습니다. 아직 0.x이므로 API를 안정화하는 과정이며, 모든 새 버전이 모든 작업에서 더 높은 성능을 낸다는 뜻은 아닙니다.
@@ -58,7 +58,9 @@ npx --no-install agentstoz-memory show /absolute/path/to/project
 
 CLI `commit <root> <expected-revision>`은 표준입력으로 정제된 Markdown을 받습니다. 전체 문서·기억 ID·리비전을 확인한 뒤 호출하세요. 원문 대화 파일을 입력하지 마세요. `show`와 `recall` 출력 역시 비공개 데이터일 수 있습니다.
 
-## 방법 B: 기존 v19 파일형 기억 에이전트 설정
+`rememberSession`은 에이전트가 기존 항목을 누락한 결과를 거절합니다. 사용자가 삭제를 승인한 항목은 호출자가 `commit`으로 반영할 수 있으며, 이전 리비전은 보존됩니다.
+
+## 방법 B. v57 파일형 기억 에이전트 설정
 
 ```sh
 npx --no-install agentstoz-memory setup-prompt
@@ -66,11 +68,11 @@ npx --no-install agentstoz-memory setup-prompt
 
 출력된 프롬프트를 검토한 뒤 파일 편집 권한을 가진 에이전트에게 전달하면 `.agent-memory/CORE.md`, 주제별 `notes/`, 세션 `journal/`, 기억용 지침을 설정하는 절차를 안내합니다. **명령 자체는 프롬프트만 출력**하며 설치·업그레이드를 자동 실행하지 않습니다. 실제 파일 작업의 정확성은 사용하는 에이전트가 검증해야 합니다. 백업·ID 보존·구버전 업그레이드 절차가 프롬프트에 포함되어 있습니다.
 
-v19 프롬프트에는 AgentsToZ의 영어 번역 우선 출력 규칙과 기존 지침의 관리 블록 갱신도 들어 있습니다. 사용 전에 확인하세요. SDK 방법 A는 전역 지침이나 persona를 수정하지 않습니다. Hermes 메뉴에 새 provider를 등록하는 플러그인은 이 배포에 포함되지 않습니다.
+v57 프롬프트는 연결 워크트리에서도 Git의 첫 워크트리를 기억 정본으로 사용합니다. 오래된 항목을 자동으로 합치거나 삭제하지 않으며, 사용자가 삭제를 요청한 항목의 제목과 본문은 새 일지에서 제외합니다. 기존 설치를 갱신할 때는 프로젝트 지침과 기억을 백업하고 기존 ID와 본문을 보존합니다.
 
 ## 포함 범위와 경계
 
-| 항목 | 독립 SDK 방법 A | v19 설정 프롬프트 방법 B |
+| 항목 | 독립 SDK 방법 A | v57 설정 프롬프트 방법 B |
 |---|---|---|
 | 원본 저장 | `.agent-memory-sdk/HEAD.json` 안의 Markdown | 에이전트가 설정하는 `.agent-memory/notes/` |
 | 회상 | 앱에서 추출한 항목별 어휘 검색, 한·영 별칭, 최대 20개 | 색인에서 필요한 노트 선택 |
@@ -80,7 +82,7 @@ v19 프롬프트에는 AgentsToZ의 영어 번역 우선 출력 규칙과 기존
 
 두 저장 형식은 **서로 자동 동기화되지 않습니다**. 기존 앱 기억 폴더를 그대로 SDK 저장소로 취급하거나 두 작성기를 동시에 연결하지 마세요. 필요하면 정제 Markdown을 명시적으로 내보내고 `initialize(markdown)` 또는 리비전을 확인한 `commit`으로 가져오세요. 분해된 기억은 `CORE.md` 목차가 아니라 manifest 순서의 노트 본문을 합친 문서가 입력입니다. 초기화는 기존 기억을 덮어쓰지 않습니다.
 
-독립 SDK에는 Supabase/GitHub 백업, 원격제어, 앱 UI, 자동 50·75·90% 체크포인트, 전체 journal 검색·계보 합병, 벡터 DB, 내장 LLM, Hermes provider 자동 설치가 **없습니다**. 해당 앱 기능과 혼동하지 않도록 의도적으로 분리했습니다. Git worktree를 하나의 기억으로 묶고 싶으면 호스트가 검증한 같은 canonical root를 전달해야 합니다.
+Supabase/GitHub 백업, 원격제어, 자동 체크포인트, 전체 일지 검색, Hermes provider 자동 설치, omher·Telegram 대화 연결은 앱 호스트의 기능입니다. 독립 SDK에서 여러 Git 워크트리가 기억을 공유하려면 호출자가 검증한 동일한 정본 경로를 전달합니다.
 
 ## 보안과 평가
 

@@ -118,8 +118,9 @@ export function splitMemoryDocument(content: string): MemoryDocumentSection[] {
   return sections;
 }
 
+/** A note that an AI wrote without a line end must not take the heading of the next one into its last line. */
 export function composeMemoryDocument(parts: string[]): string {
-  return parts.join("");
+  return parts.map((part, i) => part && i < parts.length - 1 && !part.endsWith("\n") ? `${part}\n` : part).join("");
 }
 
 /** ASCII slug for a section title; non-Latin titles fall back to their position. */
@@ -181,6 +182,9 @@ function formatBytes(bytes: number): string {
   return bytes >= 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${bytes}B`;
 }
 
+/** Stands in the index and in no memory document. */
+export const MEMORY_INDEX_NOTE = "<!-- 이 파일은 생성됩니다. 내용을 고치려면 .agent-memory/notes/ 안의 노트를 고치세요. -->";
+
 /**
  * The always-loaded view: the preamble verbatim, then every entry title with the
  * note that holds it. An agent can tell from this alone whether the answer it
@@ -190,7 +194,7 @@ export function renderMemoryIndex(manifest: MemoryNoteManifest, headerText: stri
   const lines: string[] = [];
   lines.push(headerText.trimEnd(), "");
   lines.push(
-    "<!-- 이 파일은 생성됩니다. 내용을 고치려면 .agent-memory/notes/ 안의 노트를 고치세요. -->",
+    MEMORY_INDEX_NOTE,
     "",
     "## 목차",
     "",
@@ -209,10 +213,10 @@ export function renderMemoryIndex(manifest: MemoryNoteManifest, headerText: stri
 }
 
 /** True when the section is large enough that the next save should compact it. */
-export function selectMemoryNoteToCompact(manifest: MemoryNoteManifest): MemoryNotePart | null {
+export function selectMemoryNoteToCompact(manifest: MemoryNoteManifest, options: {exclude?: readonly string[]} = {}): MemoryNotePart | null {
   let worst: MemoryNotePart | null = null;
   for (const part of manifest.parts) {
-    if (part.title === null) continue;
+    if (part.title === null || options.exclude?.includes(part.title)) continue;
     if (part.bytes <= MEMORY_NOTE_BUDGET_BYTES) continue;
     if (!worst || part.bytes > worst.bytes) worst = part;
   }
